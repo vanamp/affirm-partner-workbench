@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import React, { useCallback, useEffect, useState } from 'react';
 import { PanelCard, StatusBadge } from '../components/ui';
 import { MerchantStorefrontView } from '../features/checkout-spa';
@@ -63,7 +64,15 @@ export default function WorkbenchHomePage() {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flexWrap: 'wrap' }}>
           <StatusBadge label={adapterMode} tone="info" testId="topbar-adapter-mode" />
-          <div className="wb-persona-tabs" role=" navigation" aria-label="Persona Switcher">
+          <Link
+            href="/docs"
+            data-testid="topnav-docs-link"
+            className="wb-btn wb-btn-secondary"
+            style={{ textDecoration: 'none', padding: '0.42rem 0.8rem', fontSize: '0.82rem' }}
+          >
+            Interactive Docs (/docs)
+          </Link>
+          <div className="wb-persona-tabs" role="navigation" aria-label="Persona Switcher">
             <button
               type="button"
               className="wb-persona-btn"
@@ -133,11 +142,16 @@ export default function WorkbenchHomePage() {
             >
               <div className="wb-chaos-grid">
                 {INTERACTIVE_DOCS_REGISTRY.map((doc) => (
-                  <div key={doc.slug} className="wb-switch-tile" style={{ cursor: 'default' }}>
+                  <Link
+                    key={doc.slug}
+                    href={doc.href}
+                    className="wb-switch-tile"
+                    style={{ textDecoration: 'none', color: 'inherit' }}
+                  >
                     <StatusBadge label={doc.quadrant} tone="info" />
                     <strong style={{ fontSize: '0.85rem' }}>{doc.title}</strong>
                     <span style={{ fontSize: '0.76rem', color: '#94a3b8' }}>{doc.summary}</span>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </PanelCard>

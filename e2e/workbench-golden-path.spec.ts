@@ -28,7 +28,7 @@ function attachRuntimeErrorSpies(
   return { pageErrors, unexpectedConsoleErrors };
 }
 
-test.describe.serial('Affirm Partner Workbench — Serial Golden Path & TC-01..TC-07 Verification', () => {
+test.describe.serial('Affirm Partner Workbench — Serial Golden Path, /docs Portal & TC-01..TC-07 Verification', () => {
   test('Merchant Storefront: enforces P.O. Box guardrail, dynamic SPA promo refresh, and clean $1,000.00 authorization', async ({
     page,
   }) => {
@@ -39,6 +39,7 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path & TC-01..T
     await expect(page.getByTestId('topbar-adapter-mode')).toContainText(
       'LOCAL_DETERMINISTIC_SIMULATOR'
     );
+    await expect(page.getByTestId('topnav-docs-link')).toBeVisible();
 
     // Dynamic SPA cart mutation triggers useAffirmPromo refresh without reload
     const initialRefreshes = Number(
@@ -174,6 +175,54 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path & TC-01..T
     await page.getByTestId('run-stripe-parity-btn').click();
     await expect(page.getByTestId('parity-comparison-results')).toContainText(
       'SINGLE CAPTURE ONLY'
+    );
+
+    expect(spies.pageErrors).toEqual([]);
+    expect(spies.unexpectedConsoleErrors).toEqual([]);
+  });
+
+  test('Interactive Diataxis /docs Cold-Start Reviewer Journey -> Payload Playground, Signed Webhook cURL & Launch TC-04 Deep-Link', async ({
+    page,
+  }) => {
+    const spies = attachRuntimeErrorSpies(page);
+
+    // 1. Navigate directly to /docs (zero-splash 5-Minute Cold Start)
+    await page.goto('/docs');
+    await expect(page.getByTestId('docs-sidebar-layout')).toBeVisible();
+    await expect(page.getByTestId('cold-start-health-banner')).toContainText('Runtime healthy');
+    await expect(page.getByTestId('health-affirm-mode-badge')).toHaveText(
+      'Deterministic Simulator Active'
+    );
+
+    // 2. Toggle a fault preset in PayloadDiffPlayground and assert live validation error renders
+    await expect(page.getByTestId('payload-playground')).toBeVisible();
+    await expect(page.getByTestId('playground-status-badge')).toHaveText(
+      'PRE-FLIGHT PASS (6/6 RULES)'
+    );
+    await page.getByTestId('playground-preset-WAKE50_DISCOUNT_DRIFT').click();
+    await expect(page.getByTestId('playground-status-badge')).toHaveText('PRE-FLIGHT BLOCKED');
+    await expect(page.getByTestId('playground-validation-output')).toContainText(
+      'TOTAL_DISCOUNT_MATH_MISMATCH'
+    );
+
+    // 3. Generate a Web Crypto v0 HMAC-SHA512 signed webhook curl command
+    await page.getByTestId('generate-webhook-curl-btn').click();
+    await expect(page.getByTestId('webhook-generator-badge')).toHaveText('v0 SHA-512 SIGNED');
+    await expect(page.getByTestId('webhook-curl-output')).toContainText(
+      'X-Affirm-Signature: t='
+    );
+    await expect(page.getByTestId('webhook-curl-output')).toContainText(',v0=');
+
+    // 4. Traverse Diataxis sidebar to How-To Fault Drills and launch TC-04 into Workbench
+    await page.getByTestId('docs-nav-how-to-se-devtools-fault-drills').click();
+    await expect(page).toHaveURL(/\/docs\/how-to\/se-devtools-fault-drills$/);
+    await page.getByTestId('launch-scenario-TC-04').click();
+
+    await expect(page).toHaveURL(/\/\?scenario=TC-04$/);
+    await expect(page.getByTestId('partner-se-lab-view')).toBeVisible();
+    await expect(page.getByTestId('chaos-switch-omitCaptureAmount')).toHaveAttribute(
+      'data-enabled',
+      'true'
     );
 
     expect(spies.pageErrors).toEqual([]);
