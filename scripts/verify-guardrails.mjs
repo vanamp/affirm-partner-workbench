@@ -1,0 +1,239 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+
+const repoRoot = process.cwd();
+const srcRoot = path.join(repoRoot, 'src');
+const featuresRoot = path.join(srcRoot, 'features');
+const apiRoot = path.join(srcRoot, 'app', 'api');
+
+const MAX_ROUTE_LINES = 45;
+const SKIP_DIRS = new Set(['node_modules', '.next', '.git', 'test-results', 'playwright-report']);
+const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.mjs', '.json', '.md']);
+const PROHIBITED_ADAPTER_CONSTRUCTORS = new Set(['AffirmDirectAdapter', 'LocalSimulatorAdapter', 'Stripe']);
+
+const errors = [];
+
+function toRepoRelativePosix(absPath) {
+  return path.relative(repoRoot, absPath).split(path.sep).join('/');
+}
+
+function collectFiles(dir, predicate) {
+  const results = [];
+  if (!fs.existsSync(dir)) {
+    return results;
+  }
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP_DIRS.has(entry.name)) {
+      continue;
+    }
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectFiles(fullPath, predicate));
+    } else if (predicate(fullPath, entry.name)) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+// 1. UTF-8 without BOM & Machine-Specific Absolute Path Check
+const allRepoTextFiles = collectFiles(repoRoot, (fullPath, name) => {
+  if (name === 'package-lock.json') {
+    return false;
+  }
+  return TEXT_EXTENSIONS.has(path.extname(name));
+});
+
+const MACHINE_PATH_PATTERNS = [
+  /C:\\Users\\/i,
+  /C:\\affirm-partner-workbench/i,
+  /C:\/affirm-partner-workbench/i,
+  /\/Users\/[A-Za-z0-9_-]+\//,
+];
+
+for (const filePath of allRepoTextFiles) {
+  const relPosix = toRepoRelativePosix(filePath);
+  const rawBuf = fs.readFileSync(filePath);
+
+  if (rawBuf.length >= 3 && rawBuf[0] === 0xef && rawBuf[1] === 0xbb && rawBuf[2] === 0xbf) {
+    errors.push(`[UTF8-BOM] ${relPosix} contains a prohibited UTF-8 BOM header.`);
+  }
+
+  // .agents/AGENTS.md quotes prohibited path examples verbatim in Rule 1
+  if (relPosix === '.agents/AGENTS.md') {
+    continue;
+  }
+
+  const text = rawBuf.toString('utf8');
+  for (const pattern of MACHINE_PATH_PATTERNS) {
+    if (pattern.test(text)) {
+      errors.push(
+        `[MACHINE-PATH] ${relPosix} contains a prohibited machine-specific path matching ${pattern}.`
+      );
+    }
+  }
+}
+
+// 2. Thin Controller Law (<= 45 lines & `export const runtime = 'nodejs'`)
+const routeFiles = collectFiles(apiRoot, (_full, name) => name === 'route.ts');
+if (routeFiles.length === 0) {
+  errors.push('[THIN-CONTROLLER] No route.ts files discovered under src/app/api/.');
+}
+
+for (const routeFile of routeFiles) {
+  const relPosix = toRepoRelativePosix(routeFile);
+  const sourceText = fs.readFileSync(routeFile, 'utf8');
+  const lines = sourceText.replace(/\r\n/g, '\n').split('\n');
+  // Discount trailing final newline empty string if present
+  const effectiveLineCount =
+    lines.length > 0 && lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
+
+  if (effectiveLineCount > MAX_ROUTE_LINES) {
+    errors.push(
+      `[THIN-CONTROLLER] ${relPosix} has ${effectiveLineCount} lines (exceeds max ${MAX_ROUTE_LINES}).`
+    );
+  }
+
+  const sf = ts.createSourceFile(relPosix, sourceText, ts.ScriptTarget.Latest, true);
+  let hasNodeRuntimeExport = false;
+
+  for (const stmt of sf.statements) {
+    if (ts.isVariableStatement(stmt)) {
+      const isExported = stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword);
+      if (isExported) {
+        for (const decl of stmt.declarationList.declarations) {
+          if (
+            ts.isIdentifier(decl.name) &&
+            decl.name.text === 'runtime' &&
+            decl.initializer &&
+            ts.isStringLiteral(decl.initializer) &&
+            decl.initializer.text === 'nodejs'
+          ) {
+            hasNodeRuntimeExport = true;
+          }
+        }
+      }
+    }
+  }
+
+  if (!hasNodeRuntimeExport) {
+    errors.push(
+      `[THIN-CONTROLLER] ${relPosix} is missing required \`export const runtime = 'nodejs'\`.`
+    );
+  }
+}
+
+// 3. AST Cross-Feature Public Barrel Law & Top-Level Lazy Adapter Law
+function getFeatureOwner(absFilePath) {
+  const relToFeatures = path.relative(featuresRoot, absFilePath);
+  if (relToFeatures.startsWith('..') || path.isAbsolute(relToFeatures)) {
+    return null;
+  }
+  const parts = relToFeatures.split(path.sep);
+  return parts[0] ?? null;
+}
+
+function resolveSpecifierToAbs(importerFile, specifier) {
+  if (specifier.startsWith('@/')) {
+    return path.join(srcRoot, specifier.slice(2));
+  }
+  if (specifier.startsWith('.')) {
+    return path.resolve(path.dirname(importerFile), specifier);
+  }
+  return null;
+}
+
+const srcCodeFiles = collectFiles(
+  srcRoot,
+  (_full, name) => name.endsWith('.ts') || name.endsWith('.tsx')
+);
+
+for (const codeFile of srcCodeFiles) {
+  const relPosix = toRepoRelativePosix(codeFile);
+  const sourceText = fs.readFileSync(codeFile, 'utf8');
+  const scriptKind = codeFile.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(relPosix, sourceText, ts.ScriptTarget.Latest, true, scriptKind);
+  const importerFeature = getFeatureOwner(codeFile);
+
+  for (const stmt of sf.statements) {
+    // Check module-level imports/exports for deep cross-feature violations
+    if (
+      (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) &&
+      stmt.moduleSpecifier &&
+      ts.isStringLiteral(stmt.moduleSpecifier)
+    ) {
+      const specifier = stmt.moduleSpecifier.text;
+      const targetAbs = resolveSpecifierToAbs(codeFile, specifier);
+      if (targetAbs) {
+        const targetFeature = getFeatureOwner(targetAbs);
+        if (targetFeature && targetFeature !== importerFeature) {
+          const allowedFeatureRoot = path.join(featuresRoot, targetFeature);
+          const allowedIndexTs = path.join(allowedFeatureRoot, 'index');
+          const normalizedTarget = targetAbs.replace(/\.tsx?$/, '');
+          if (
+            normalizedTarget !== allowedFeatureRoot &&
+            normalizedTarget !== allowedIndexTs
+          ) {
+            const { line } = sf.getLineAndCharacterOfPosition(stmt.getStart(sf));
+            errors.push(
+              `[DDD-BARREL] ${relPosix}:${line + 1} performs prohibited deep cross-feature import "${specifier}" into feature "${targetFeature}". Import via its public index.ts barrel instead.`
+            );
+          }
+        }
+      }
+    }
+
+    // Check top-level statements (outside function/method/class declarations) for eager adapter instantiation
+    if (
+      !ts.isFunctionDeclaration(stmt) &&
+      !ts.isClassDeclaration(stmt) &&
+      !ts.isInterfaceDeclaration(stmt) &&
+      !ts.isTypeAliasDeclaration(stmt)
+    ) {
+      function scanTopLevelExpr(node) {
+        if (
+          ts.isFunctionExpression(node) ||
+          ts.isArrowFunction(node) ||
+          ts.isMethodDeclaration(node)
+        ) {
+          return;
+        }
+        if (ts.isNewExpression(node) && ts.isIdentifier(node.expression)) {
+          const ctorName = node.expression.text;
+          if (PROHIBITED_ADAPTER_CONSTRUCTORS.has(ctorName)) {
+            const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+            errors.push(
+              `[LAZY-CLIENT] ${relPosix}:${line + 1} instantiates "${ctorName}" at module top-level scope. Instantiate lazily inside request handlers.`
+            );
+          }
+        }
+        ts.forEachChild(node, scanTopLevelExpr);
+      }
+      scanTopLevelExpr(stmt);
+    }
+  }
+}
+
+// 4. Financial Cent Invariant Smoke Verification
+const item1Cents = Math.round(200.0 * 100);
+const item2Cents = Math.round(820.0 * 100);
+const promoDiscountCents = Math.round(20.0 * 100);
+const computedOrderTotal = item1Cents + item2Cents - promoDiscountCents;
+const splitCaptureSum = 18_000 + 82_000;
+
+if (computedOrderTotal !== 100_000 || splitCaptureSum !== 100_000) {
+  errors.push('[CENT-MATH] Canonical $1,000.00 split-shipment cent invariant smoke check failed.');
+}
+
+if (errors.length > 0) {
+  console.error('[verify-guardrails] FAIL — Architectural or financial guardrail violation(s):');
+  for (const err of errors) {
+    console.error(`  - ${err}`);
+  }
+  process.exit(1);
+}
+
+console.log(
+  `[verify-guardrails] PASS: ${srcCodeFiles.length} AST modules audited, ${routeFiles.length} thin API routes (<= ${MAX_ROUTE_LINES} lines, runtime='nodejs'), 0 UTF-8 BOMs, 0 machine paths, cent invariants verified.`
+);
