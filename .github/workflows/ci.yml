@@ -1,0 +1,50 @@
+name: Affirm Partner Workbench CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify-guardrails-and-e2e:
+    name: Deterministic Typecheck, AST Boundaries, Vitest & Prod-Build Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install clean dependencies
+        run: npm ci
+
+      - name: Bootstrap zero-key cold-start environment
+        run: npm run setup
+
+      - name: Gate 1 - Strict TypeScript check
+        run: npm run typecheck
+
+      - name: Gate 2 - AST boundary, placeholder, lexicon & contract audit
+        run: npm run lint:boundaries
+
+      - name: Gate 3 - Vitest unit & route integration matrix
+        run: npm test
+
+      - name: Gate 4 - Zero-key sandbox smoke probe verifier
+        run: npm run verify:sandbox
+
+      - name: Install Playwright Chromium & OS dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Gate 5 - Serial Playwright E2E against next build && next start (CSP active)
+        run: npm run test:e2e

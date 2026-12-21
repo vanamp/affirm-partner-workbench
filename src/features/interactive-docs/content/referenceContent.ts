@@ -9,13 +9,13 @@ export const REFERENCE_DOCS: readonly InteractiveDocEntry[] = [
     quadrant: 'REFERENCE',
     readingTimeMinutes: 8,
     summary:
-      'Authoritative reference for all 7 Next.js 15 Node.js API route handlers, deterministic OmsErrorCode mappings, Copy-as-cURL examples, and live Web Crypto v0 HMAC-SHA512 signing.',
+      'Authoritative reference for all 8 Next.js 15 Node.js API route handlers, deterministic OmsErrorCode mappings, Copy-as-cURL examples, and live Web Crypto v0 HMAC-SHA512 signing.',
     linkedScenarioIds: ['TC-01', 'TC-03', 'TC-04', 'TC-07'],
     canonicalContractFile: 'API_CONTRACTS.md',
     sections: [
       {
         id: 'endpoint-inventory',
-        heading: '1. Seven Thin App Router Endpoints (runtime = "nodejs")',
+        heading: '1. Eight Thin App Router Endpoints (runtime = "nodejs")',
         paragraphs: [
           'Every HTTP endpoint in affirm-partner-workbench is implemented as a <= 45-line controller under src/app/api/**/route.ts and verified against API_CONTRACTS.md during npm run lint:boundaries.',
         ],
@@ -28,6 +28,12 @@ export const REFERENCE_DOCS: readonly InteractiveDocEntry[] = [
               'None',
               'None',
               '200 OK (SystemHealthSnapshot + active AdapterMode)',
+            ],
+            [
+              'POST /api/system/smoke-probe',
+              'None',
+              'None (Non-mutating 5s read probe)',
+              '200 OK (OFFLINE_SIMULATOR_READY | LIVE_AUTH_VERIFIED | LIVE_AUTH_REJECTED)',
             ],
             [
               'POST /api/oms/authorize',

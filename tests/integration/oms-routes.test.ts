@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { GET as getHealth } from '../../src/app/api/system/health/route';
+import { POST as postSmokeProbe } from '../../src/app/api/system/smoke-probe/route';
 import { POST as postAuthorize } from '../../src/app/api/oms/authorize/route';
 import { POST as postCaptureShipment } from '../../src/app/api/oms/shipments/[shipmentId]/capture/route';
 import { POST as postAdjustments } from '../../src/app/api/oms/adjustments/route';
@@ -23,12 +24,26 @@ describe('Layer 2 Next.js 15 App Router HTTP Route Integration Suite (Zero Guard
     resetLocalSimulatorState();
   });
 
-  it('GET /api/system/health reports ok and zero-key LOCAL_DETERMINISTIC_SIMULATOR mode', async () => {
+  it('GET /api/system/health and POST /api/system/smoke-probe report deterministic zero-key cold-start readiness with zero secret leakage', async () => {
     const response = await getHealth();
     expect(response.status).toBe(200);
     const body = (await response.json()) as { status: string; adapterMode: string };
     expect(body.status).toBe('ok');
     expect(body.adapterMode).toBe('LOCAL_DETERMINISTIC_SIMULATOR');
+
+    const probeRes = await postSmokeProbe();
+    expect(probeRes.status).toBe(200);
+    const probeJson = (await probeRes.json()) as {
+      ok: boolean;
+      affirmProbe: { status: string; publicKeyFingerprint: string; privateKeyState: string };
+      stripeProbe: { status: string; secretKeyState: string };
+    };
+    expect(probeJson.ok).toBe(true);
+    expect(probeJson.affirmProbe.status).toBe('OFFLINE_SIMULATOR_READY');
+    expect(probeJson.affirmProbe.publicKeyFingerprint).toBe('NOT_CONFIGURED');
+    expect(probeJson.affirmProbe.privateKeyState).toBe('NOT_CONFIGURED');
+    expect(probeJson.stripeProbe.status).toBe('OFFLINE_SPEC_FALLBACK');
+    expect(probeJson.stripeProbe.secretKeyState).toBe('NOT_CONFIGURED');
   });
 
   it('TC-01: Executes full $1,000.00 split-shipment authorize -> $180.00 capture -> $820.00 capture -> reconcile', async () => {

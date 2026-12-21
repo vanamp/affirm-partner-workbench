@@ -28,13 +28,19 @@ function attachRuntimeErrorSpies(
   return { pageErrors, unexpectedConsoleErrors };
 }
 
-test.describe.serial('Affirm Partner Workbench — Serial Golden Path, /docs Portal & TC-01..TC-07 Verification', () => {
-  test('Merchant Storefront: enforces P.O. Box guardrail, dynamic SPA promo refresh, and clean $1,000.00 authorization', async ({
+test.describe.serial('Affirm Partner Workbench — Serial Golden Path, PCI-DSS 4.0 CSP, /docs & TC-01..TC-07 Verification', () => {
+  test('Merchant Storefront: enforces PCI-DSS 4.0 CSP headers, P.O. Box guardrail, dynamic SPA promo refresh, and clean $1,000.00 authorization', async ({
     page,
   }) => {
     const spies = attachRuntimeErrorSpies(page);
 
-    await page.goto('/');
+    const rootResponse = await page.goto('/');
+    expect(rootResponse).not.toBeNull();
+    const rootHeaders = rootResponse!.headers();
+    expect(rootHeaders['content-security-policy']).toContain('cdn1-sandbox.affirm.com');
+    expect(rootHeaders['x-content-type-options']).toBe('nosniff');
+    expect(rootHeaders['x-frame-options']).toBe('DENY');
+
     await expect(page.getByTestId('merchant-storefront-view')).toBeVisible();
     await expect(page.getByTestId('topbar-adapter-mode')).toContainText(
       'LOCAL_DETERMINISTIC_SIMULATOR'
@@ -101,7 +107,7 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path, /docs Por
     expect(spies.unexpectedConsoleErrors).toEqual([]);
   });
 
-  test('TC-03 through TC-07 Break-Fix Chaos Guardrails, Bifurcated Adjustments & Orchestrator Parity', async ({
+  test('TC-03 through TC-07 Break-Fix Chaos Guardrails, Bifurcated Adjustments & 3-Way Orchestrator Parity', async ({
     page,
   }) => {
     const spies = attachRuntimeErrorSpies(page, { allowIntentional4xxNetworkStatuses: true });
@@ -157,7 +163,7 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path, /docs Por
       'DISPUTE_FREEZE_ACTIVE'
     );
 
-    // TC-07 Idempotency Drift (403), Webhook v0 HMAC-SHA512 (200 & 401), and Stripe Parity
+    // TC-07 Idempotency Drift (403), Webhook v0 HMAC-SHA512 (200 & 401), and 3-Way Parity
     await page.getByTestId('scenario-pill-TC-07').click();
     await page.getByTestId('probe-idempotency-drift-btn').click();
     await expect(page.getByTestId('latest-telemetry-json')).toContainText(
@@ -173,28 +179,42 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path, /docs Por
     );
 
     await page.getByTestId('run-stripe-parity-btn').click();
-    await expect(page.getByTestId('parity-comparison-results')).toContainText(
-      'SINGLE CAPTURE ONLY'
+    await expect(page.getByTestId('parity-card-affirm-direct')).toContainText(
+      'MULTI-TRANCHE SPLIT READY'
     );
+    await expect(page.getByTestId('parity-card-stripe')).toContainText('SINGLE CAPTURE ONLY');
+    await expect(page.getByTestId('parity-card-shopify')).toContainText('PLATFORM-MEDIATED OMS');
 
     expect(spies.pageErrors).toEqual([]);
     expect(spies.unexpectedConsoleErrors).toEqual([]);
   });
 
-  test('Interactive Diataxis /docs Cold-Start Reviewer Journey -> Payload Playground, Signed Webhook cURL & Launch TC-04 Deep-Link', async ({
+  test('Interactive Diataxis /docs Cold-Start Reviewer Journey -> CSP Headers, Smoke Probe, Payload Playground, Signed Webhook cURL & Launch TC-04 Deep-Link', async ({
     page,
   }) => {
     const spies = attachRuntimeErrorSpies(page);
 
-    // 1. Navigate directly to /docs (zero-splash 5-Minute Cold Start)
-    await page.goto('/docs');
+    // 1. Navigate directly to /docs and assert PCI-DSS 4.0 CSP & nosniff headers
+    const docsResponse = await page.goto('/docs');
+    expect(docsResponse).not.toBeNull();
+    const docsHeaders = docsResponse!.headers();
+    expect(docsHeaders['content-security-policy']).toContain('cdn1-sandbox.affirm.com');
+    expect(docsHeaders['x-content-type-options']).toBe('nosniff');
+
     await expect(page.getByTestId('docs-sidebar-layout')).toBeVisible();
     await expect(page.getByTestId('cold-start-health-banner')).toContainText('Runtime healthy');
     await expect(page.getByTestId('health-affirm-mode-badge')).toHaveText(
       'Deterministic Simulator Active'
     );
 
-    // 2. Toggle a fault preset in PayloadDiffPlayground and assert live validation error renders
+    // 2. Trigger inline Live Credential Smoke Probe inside ColdStartHealthBanner
+    await page.getByTestId('run-smoke-probe-btn').click();
+    await expect(page.getByTestId('smoke-probe-report')).toContainText(
+      'OFFLINE_SIMULATOR_READY'
+    );
+    await expect(page.getByTestId('smoke-probe-report')).toContainText('OFFLINE_SPEC_FALLBACK');
+
+    // 3. Toggle a fault preset in PayloadDiffPlayground and assert live validation error renders
     await expect(page.getByTestId('payload-playground')).toBeVisible();
     await expect(page.getByTestId('playground-status-badge')).toHaveText(
       'PRE-FLIGHT PASS (6/6 RULES)'
@@ -205,7 +225,7 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path, /docs Por
       'TOTAL_DISCOUNT_MATH_MISMATCH'
     );
 
-    // 3. Generate a Web Crypto v0 HMAC-SHA512 signed webhook curl command
+    // 4. Generate a Web Crypto v0 HMAC-SHA512 signed webhook curl command
     await page.getByTestId('generate-webhook-curl-btn').click();
     await expect(page.getByTestId('webhook-generator-badge')).toHaveText('v0 SHA-512 SIGNED');
     await expect(page.getByTestId('webhook-curl-output')).toContainText(
@@ -213,7 +233,7 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path, /docs Por
     );
     await expect(page.getByTestId('webhook-curl-output')).toContainText(',v0=');
 
-    // 4. Traverse Diataxis sidebar to How-To Fault Drills and launch TC-04 into Workbench
+    // 5. Traverse Diataxis sidebar to How-To Fault Drills and launch TC-04 into Workbench
     await page.getByTestId('docs-nav-how-to-se-devtools-fault-drills').click();
     await expect(page).toHaveURL(/\/docs\/how-to\/se-devtools-fault-drills$/);
     await page.getByTestId('launch-scenario-TC-04').click();

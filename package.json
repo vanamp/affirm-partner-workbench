@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "lint:boundaries": "node scripts/verify-guardrails.mjs && node scripts/scan-placeholders.mjs && node scripts/scan-lexicon.mjs && node scripts/audit-docs-links.mjs",
     "test": "vitest run src tests",
+    "verify:sandbox": "node scripts/verify-live-sandbox.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

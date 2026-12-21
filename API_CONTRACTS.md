@@ -1,4 +1,4 @@
-# API CONTRACTS — Next.js 15 OMS, Parity & Webhook Endpoints
+# API CONTRACTS — Next.js 15 OMS, System Diagnostics, Parity & Webhook Endpoints
 
 All HTTP route controllers reside under `affirm-partner-workbench/src/app/api/**/route.ts`, declare `export const runtime = 'nodejs'`, enforce `<= 45` lines per controller, and represent monetary values strictly as non-negative safe integer USD cents.
 
@@ -23,7 +23,7 @@ All HTTP route controllers reside under `affirm-partner-workbench/src/app/api/**
 
 ## 2. Canonical Response Envelope & Core DTOs
 
-Defined authoritatively in [types.ts](src/features/oms-ledger/adapters/types.ts):
+Defined authoritatively in [types.ts](src/features/oms-ledger/adapters/types.ts) and [sandboxSmokeProbe.service.ts](src/features/oms-ledger/services/sandboxSmokeProbe.service.ts):
 
 - **`AdapterResult<T>`**:
   - Success: `{ ok: true, data: T, adapterMode: 'LIVE_AFFIRM_SANDBOX' | 'LOCAL_DETERMINISTIC_SIMULATOR', idempotentReplay?: boolean }`
@@ -31,10 +31,11 @@ Defined authoritatively in [types.ts](src/features/oms-ledger/adapters/types.ts)
 - **`AuthorizedLoanDTO`**: `{ loanId, orderId, authorizedAmountCents, remainingCapturableCents, capturedAmountCents, refundedAmountCents, voidedAmountCents, authExpiresAtIso, createdAtIso, status: 'AUTHORIZED_PENDING_SHIP' }`
 - **`TransactionEventDTO`**: `{ eventId, loanId, type: 'CAPTURE' | 'VOID' | 'PARTIAL_VOID' | 'REFUND' | 'PARTIAL_REFUND', amountCents, remainingCapturableCents, capturedAmountCents, refundedAmountCents, refundExpiresAtIso?, createdAtIso }`
 - **`ReadLoanDTO`**: Extends `AuthorizedLoanDTO` with lifecycle `status` (`AUTHORIZED_PENDING_SHIP | PARTIALLY_CAPTURED | CAPTURED | VOIDED | PARTIALLY_VOIDED_AND_REFUNDED | REFUNDED | DISPUTE_FROZEN`), optional `refundExpiresAtIso`, and `events: readonly TransactionEventDTO[]`.
+- **`SandboxSmokeProbeReport`**: `{ ok: boolean, timestampIso: string, affirmProbe: AffirmSmokeProbeOutcome, stripeProbe: StripeSmokeProbeOutcome }` (strictly redacted key fingerprints; zero private key values).
 
 ---
 
-## 3. Endpoint Reference (7 Route Controllers)
+## 3. Endpoint Reference (8 Route Controllers)
 
 ### 3.1 `GET /api/system/health`
 - **Controller**: [route.ts](src/app/api/system/health/route.ts)
@@ -56,7 +57,16 @@ Defined authoritatively in [types.ts](src/features/oms-ledger/adapters/types.ts)
 
 ---
 
-### 3.2 `POST /api/oms/authorize`
+### 3.2 `POST /api/system/smoke-probe`
+- **Controller**: [route.ts](src/app/api/system/smoke-probe/route.ts)
+- **Service**: `runSandboxSmokeProbe` ([sandboxSmokeProbe.service.ts](src/features/oms-ledger/services/sandboxSmokeProbe.service.ts))
+- **Required Headers**: None
+- **Behavior**: Executes a non-mutating live credential & connectivity check with a 5,000ms `AbortSignal.timeout`. When `.env.local` keys are absent, returns `OFFLINE_SIMULATOR_READY` and `OFFLINE_SPEC_FALLBACK` with zero outbound HTTP calls. When keys are present, performs a read-only `GET /api/v1/transactions/probe-nonexistent-smoke-check` against Affirm Sandbox (`404`/`400` -> `LIVE_AUTH_VERIFIED`, `401`/`403` -> `LIVE_AUTH_REJECTED`) and `GET /v1/payment_intents?limit=1` against Stripe (`200` -> `LIVE_STRIPE_TEST_VERIFIED`, `401`/`403` -> `LIVE_STRIPE_AUTH_REJECTED`). Private keys are never returned or logged (`CONFIGURED_REDACTED` / `NOT_CONFIGURED`).
+- **Response (`200 OK`)**: `SandboxSmokeProbeReport`.
+
+---
+
+### 3.3 `POST /api/oms/authorize`
 - **Controller**: [route.ts](src/app/api/oms/authorize/route.ts)
 - **Zod Request Schema**: `AuthorizeOrderRequestSchema` ([oms.schema.ts](src/features/oms-ledger/schemas/oms.schema.ts))
 - **Required Headers**: `Content-Type: application/json`, `Idempotency-Key: <unique-24h-key>`
@@ -74,7 +84,7 @@ Defined authoritatively in [types.ts](src/features/oms-ledger/adapters/types.ts)
 
 ---
 
-### 3.3 `POST /api/oms/shipments/[shipmentId]/capture`
+### 3.4 `POST /api/oms/shipments/[shipmentId]/capture`
 - **Controller**: [route.ts](src/app/api/oms/shipments/[shipmentId]/capture/route.ts)
 - **Zod Request Schema**: `CaptureShipmentRequestSchema` ([oms.schema.ts](src/features/oms-ledger/schemas/oms.schema.ts))
 - **Required Headers**: `Content-Type: application/json`, `Idempotency-Key: <unique-24h-key>`
@@ -93,7 +103,7 @@ Defined authoritatively in [types.ts](src/features/oms-ledger/adapters/types.ts)
 
 ---
 
-### 3.4 `POST /api/oms/adjustments`
+### 3.5 `POST /api/oms/adjustments`
 - **Controller**: [route.ts](src/app/api/oms/adjustments/route.ts)
 - **Zod Request Schema**: `LoanAdjustmentRequestSchema` ([oms.schema.ts](src/features/oms-ledger/schemas/oms.schema.ts))
 - **Required Headers**: `Content-Type: application/json`, `Idempotency-Key: <unique-24h-key>`
@@ -112,7 +122,7 @@ Defined authoritatively in [types.ts](src/features/oms-ledger/adapters/types.ts)
 
 ---
 
-### 3.5 `GET /api/oms/reconcile/[loanId]`
+### 3.6 `GET /api/oms/reconcile/[loanId]`
 - **Controller**: [route.ts](src/app/api/oms/reconcile/[loanId]/route.ts)
 - **Required Headers**: None
 - **Behavior**: Returns full `ReadLoanDTO` including immutable `events[]` history (`CAPTURE`, `VOID`, `PARTIAL_VOID`, `REFUND`, `PARTIAL_REFUND`) and `T-7d` 30-day authorization cliff `watchdog` telemetry.
@@ -120,16 +130,16 @@ Defined authoritatively in [types.ts](src/features/oms-ledger/adapters/types.ts)
 
 ---
 
-### 3.6 `POST /api/parity/stripe-intent`
+### 3.7 `POST /api/parity/stripe-intent`
 - **Controller**: [route.ts](src/app/api/parity/stripe-intent/route.ts)
 - **Zod Request Schema**: `StripeParityRequestSchema` ([stripeParity.adapter.ts](src/features/orchestrator-parity/adapters/stripeParity.adapter.ts))
 - **Required Headers**: `Content-Type: application/json`
-- **Behavior**: Evaluates multi-tranche split capture (`18,000`c + `82,000`c) against Stripe `PaymentIntents` (`payment_method_types: ['affirm']`, `capture_method: 'manual'`) versus Affirm Direct `/api/v1/transactions/:loanId/capture`. Uses live Stripe test probe only when `STRIPE_SECRET_KEY` is configured and otherwise runs in `DETERMINISTIC_SPEC_SIMULATOR` mode.
+- **Behavior**: Evaluates multi-tranche split capture (`18,000`c + `82,000`c) against Stripe `PaymentIntents` (`payment_method_types: ['affirm']`, `capture_method: 'manual'`) versus Affirm Direct `/api/v1/transactions/:loanId/capture` (paired with client/spec `ShopifyInstallmentsSpecAdapter` in the 3-Way Orchestrator Parity Lab). Uses live Stripe test probe only when `STRIPE_SECRET_KEY` is configured and otherwise runs in `DETERMINISTIC_SPEC_SIMULATOR` mode.
 - **Response (`200 OK` / `400` / `422`)**: `OrchestratorParityReport`.
 
 ---
 
-### 3.7 `POST /api/webhooks/affirm`
+### 3.8 `POST /api/webhooks/affirm`
 - **Controller**: [route.ts](src/app/api/webhooks/affirm/route.ts)
 - **Required Headers**: `X-Affirm-Signature: t=<unix_seconds>,v0=<128_char_hmac_sha512_hex>`
 - **Behavior**: Reads raw unparsed request text, verifies timestamp skew `<= 300` seconds, computes `HMAC-SHA512(secret, "${t}.${rawBody}")`, and compares digests via `crypto.timingSafeEqual`. Rejects missing, stale, or tampered signatures with `401 INVALID_WEBHOOK_SIGNATURE`.

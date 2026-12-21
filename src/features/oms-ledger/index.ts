@@ -69,6 +69,17 @@ export {
 } from './services/omsLedger.service';
 
 export {
+  formatPublicKeyFingerprint,
+  runSandboxSmokeProbe,
+  type AffirmSmokeProbeOutcome,
+  type AffirmSmokeProbeStatus,
+  type RunSandboxSmokeProbeOptions,
+  type SandboxSmokeProbeReport,
+  type StripeSmokeProbeOutcome,
+  type StripeSmokeProbeStatus,
+} from './services/sandboxSmokeProbe.service';
+
+export {
   OmsLedgerConsole,
   type OmsChaosSwitchesView,
   type OmsLedgerConsoleProps,

@@ -1,4 +1,4 @@
-# LOCAL SETUP GUIDE — Cross-Platform Cold-Start & Sandbox Configuration
+# LOCAL SETUP GUIDE — Cross-Platform Cold-Start & Live Sandbox Verification
 
 `affirm-partner-workbench` runs identically on **Windows 11 PowerShell/cmd**, **macOS**, and **Linux CI** without Unix-only shell scripts, Docker containers, or external databases.
 
@@ -6,7 +6,7 @@
 
 ## 1. Prerequisites
 
-- **Node.js `>= 20.16.0`** (verified on Node `v24.x` LTS/Current)
+- **Node.js `>= 20.16.0`** (verified on Node `v22.x` CI and `v24.x` local workstations)
 - **npm `>= 10.x`**
 - *(Optional for E2E browser binary on fresh machines)*: `npx playwright install chromium`
 
@@ -25,13 +25,20 @@ npm run dev
 
 1. `npm run setup` executes [scripts/setup-cold-start.mjs](scripts/setup-cold-start.mjs), asserting Node `>= 20` and copying [.env.example](.env.example) to `.env.local` if missing.
 2. Because private keys in `.env.local` default to blank strings, `resolveAffirmAdapter()` automatically activates **`LOCAL_DETERMINISTIC_SIMULATOR`** mode (`LocalSimulatorAdapter`).
-3. Visit `http://localhost:3000/docs` ([/docs](/docs)) to confirm live environment health via `ColdStartHealthBanner`, or open `http://localhost:3000/` ([/](/)).
+3. Visit `http://localhost:3000/docs` ([/docs](/docs)) to confirm live environment health and click **"Run Live Credential Probe"** inside `ColdStartHealthBanner`, or open `http://localhost:3000/` ([/](/)).
 
 ---
 
 ## 3. Optional Live Affirm Sandbox & Stripe Parity Credentials
 
-To switch from `LOCAL_DETERMINISTIC_SIMULATOR` to `LIVE_AFFIRM_SANDBOX` or live Stripe `PaymentIntents` parity probing, populate `.env.local` (never commit `.env.local`):
+To switch from `LOCAL_DETERMINISTIC_SIMULATOR` to `LIVE_AFFIRM_SANDBOX` or live Stripe `PaymentIntents` parity probing, populate `.env.local` (never commit `.env.local`) and run the non-mutating smoke verifier:
+
+```bash
+npm run verify:sandbox
+```
+
+- When keys are blank, `npm run verify:sandbox` prints `[verify:sandbox] SKIPPED (Zero-Key Cold-Start Mode — LocalSimulatorAdapter active)` and exits `0`.
+- When keys are configured, `npm run verify:sandbox` executes a non-mutating `GET` read check against Affirm Sandbox and/or Stripe Test Mode with a 5,000ms timeout, printing redacted fingerprints (`pub_...last4`) and latency while exiting `1` on `401`/`403` credential errors.
 
 | Variable | Classification | Where to Obtain | Cold-Start Fallback When Blank |
 | :--- | :--- | :--- | :--- |
@@ -47,14 +54,15 @@ To switch from `LOCAL_DETERMINISTIC_SIMULATOR` to `LIVE_AFFIRM_SANDBOX` or live 
 
 ---
 
-## 4. Production Build & Serial Playwright E2E Verification
+## 4. Production Build, CSP & Serial Playwright E2E Verification
 
-Playwright E2E tests execute strictly against a compiled production build (`npm run build && npm run start`) on port `3000` with `workers: 1`—never against `next dev`:
+Playwright E2E tests execute strictly against a compiled production build (`npm run build && npm run start`) on port `3000` with `workers: 1` and active PCI-DSS 4.0 CSP headers ([next.config.ts](next.config.ts))—never against `next dev`:
 
 ```bash
 npm run typecheck
 npm run lint:boundaries
 npm test
+npm run verify:sandbox
 npm run test:e2e
 ```
 

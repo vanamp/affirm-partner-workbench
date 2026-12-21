@@ -6,10 +6,11 @@ const repoRoot = process.cwd();
 const srcRoot = path.join(repoRoot, 'src');
 const featuresRoot = path.join(srcRoot, 'features');
 const apiRoot = path.join(srcRoot, 'app', 'api');
+const nextConfigPath = path.join(repoRoot, 'next.config.ts');
 
 const MAX_ROUTE_LINES = 45;
 const SKIP_DIRS = new Set(['node_modules', '.next', '.git', 'test-results', 'playwright-report']);
-const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.mjs', '.json', '.md']);
+const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.mjs', '.json', '.md', '.yml', '.yaml']);
 const PROHIBITED_ADAPTER_CONSTRUCTORS = new Set(['AffirmDirectAdapter', 'LocalSimulatorAdapter', 'Stripe']);
 
 const errors = [];
@@ -38,7 +39,7 @@ function collectFiles(dir, predicate) {
 }
 
 // 1. UTF-8 without BOM & Machine-Specific Absolute Path Check
-const allRepoTextFiles = collectFiles(repoRoot, (fullPath, name) => {
+const allRepoTextFiles = collectFiles(repoRoot, (_fullPath, name) => {
   if (name === 'package-lock.json') {
     return false;
   }
@@ -75,7 +76,28 @@ for (const filePath of allRepoTextFiles) {
   }
 }
 
-// 2. Thin Controller Law (<= 45 lines & `export const runtime = 'nodejs'`)
+// 2. PCI-DSS 4.0 CSP & Security Header Configuration Check (next.config.ts)
+if (!fs.existsSync(nextConfigPath)) {
+  errors.push('[CSP-CONFIG] Missing next.config.ts security & CSP header configuration.');
+} else {
+  const cfgText = fs.readFileSync(nextConfigPath, 'utf8');
+  const requiredTokens = [
+    'Content-Security-Policy',
+    'X-Content-Type-Options',
+    'nosniff',
+    'X-Frame-Options',
+    'Referrer-Policy',
+    'Permissions-Policy',
+    'https://cdn1-sandbox.affirm.com',
+  ];
+  for (const token of requiredTokens) {
+    if (!cfgText.includes(token)) {
+      errors.push(`[CSP-CONFIG] next.config.ts is missing required security directive "${token}".`);
+    }
+  }
+}
+
+// 3. Thin Controller Law (<= 45 lines & `export const runtime = 'nodejs'`)
 const routeFiles = collectFiles(apiRoot, (_full, name) => name === 'route.ts');
 if (routeFiles.length === 0) {
   errors.push('[THIN-CONTROLLER] No route.ts files discovered under src/app/api/.');
@@ -85,7 +107,6 @@ for (const routeFile of routeFiles) {
   const relPosix = toRepoRelativePosix(routeFile);
   const sourceText = fs.readFileSync(routeFile, 'utf8');
   const lines = sourceText.replace(/\r\n/g, '\n').split('\n');
-  // Discount trailing final newline empty string if present
   const effectiveLineCount =
     lines.length > 0 && lines[lines.length - 1] === '' ? lines.length - 1 : lines.length;
 
@@ -124,7 +145,7 @@ for (const routeFile of routeFiles) {
   }
 }
 
-// 3. AST Cross-Feature Public Barrel Law & Top-Level Lazy Adapter Law
+// 4. AST Cross-Feature Public Barrel Law & Top-Level Lazy Adapter Law
 function getFeatureOwner(absFilePath) {
   const relToFeatures = path.relative(featuresRoot, absFilePath);
   if (relToFeatures.startsWith('..') || path.isAbsolute(relToFeatures)) {
@@ -157,7 +178,6 @@ for (const codeFile of srcCodeFiles) {
   const importerFeature = getFeatureOwner(codeFile);
 
   for (const stmt of sf.statements) {
-    // Check module-level imports/exports for deep cross-feature violations
     if (
       (ts.isImportDeclaration(stmt) || ts.isExportDeclaration(stmt)) &&
       stmt.moduleSpecifier &&
@@ -184,7 +204,6 @@ for (const codeFile of srcCodeFiles) {
       }
     }
 
-    // Check top-level statements (outside function/method/class declarations) for eager adapter instantiation
     if (
       !ts.isFunctionDeclaration(stmt) &&
       !ts.isClassDeclaration(stmt) &&
@@ -215,7 +234,7 @@ for (const codeFile of srcCodeFiles) {
   }
 }
 
-// 4. Financial Cent Invariant Smoke Verification
+// 5. Financial Cent Invariant Smoke Verification
 const item1Cents = Math.round(200.0 * 100);
 const item2Cents = Math.round(820.0 * 100);
 const promoDiscountCents = Math.round(20.0 * 100);
@@ -227,7 +246,7 @@ if (computedOrderTotal !== 100_000 || splitCaptureSum !== 100_000) {
 }
 
 if (errors.length > 0) {
-  console.error('[verify-guardrails] FAIL — Architectural or financial guardrail violation(s):');
+  console.error('[verify-guardrails] FAIL — Architectural, CSP, or financial guardrail violation(s):');
   for (const err of errors) {
     console.error(`  - ${err}`);
   }
@@ -235,5 +254,5 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `[verify-guardrails] PASS: ${srcCodeFiles.length} AST modules audited, ${routeFiles.length} thin API routes (<= ${MAX_ROUTE_LINES} lines, runtime='nodejs'), 0 UTF-8 BOMs, 0 machine paths, cent invariants verified.`
+  `[verify-guardrails] PASS: ${srcCodeFiles.length} AST modules audited, ${routeFiles.length} thin API routes (<= ${MAX_ROUTE_LINES} lines, runtime='nodejs'), PCI-DSS 4.0 CSP headers configured, 0 UTF-8 BOMs, 0 machine paths, cent invariants verified.`
 );
