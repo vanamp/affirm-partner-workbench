@@ -38,6 +38,7 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path, PCI-DSS 4
     expect(rootResponse).not.toBeNull();
     const rootHeaders = rootResponse!.headers();
     expect(rootHeaders['content-security-policy']).toContain('cdn1-sandbox.affirm.com');
+    expect(rootHeaders['content-security-policy']).not.toContain("'unsafe-eval'");
     expect(rootHeaders['x-content-type-options']).toBe('nosniff');
     expect(rootHeaders['x-frame-options']).toBe('DENY');
 
@@ -194,11 +195,12 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path, PCI-DSS 4
   }) => {
     const spies = attachRuntimeErrorSpies(page);
 
-    // 1. Navigate directly to /docs and assert PCI-DSS 4.0 CSP & nosniff headers
+    // 1. Navigate directly to /docs and assert PCI-DSS 4.0 CSP (no 'unsafe-eval' in prod) & nosniff headers
     const docsResponse = await page.goto('/docs');
     expect(docsResponse).not.toBeNull();
     const docsHeaders = docsResponse!.headers();
     expect(docsHeaders['content-security-policy']).toContain('cdn1-sandbox.affirm.com');
+    expect(docsHeaders['content-security-policy']).not.toContain("'unsafe-eval'");
     expect(docsHeaders['x-content-type-options']).toBe('nosniff');
 
     await expect(page.getByTestId('docs-sidebar-layout')).toBeVisible();
@@ -207,12 +209,20 @@ test.describe.serial('Affirm Partner Workbench — Serial Golden Path, PCI-DSS 4
       'Deterministic Simulator Active'
     );
 
-    // 2. Trigger inline Live Credential Smoke Probe inside ColdStartHealthBanner
+    // 2. Trigger inline Live Credential Smoke Probe inside ColdStartHealthBanner (Run #1 -> Run #2)
+    await expect(page.getByTestId('smoke-probe-result-panel')).toHaveCount(0);
     await page.getByTestId('run-smoke-probe-btn').click();
-    await expect(page.getByTestId('smoke-probe-report')).toContainText(
-      'OFFLINE_SIMULATOR_READY'
-    );
-    await expect(page.getByTestId('smoke-probe-report')).toContainText('OFFLINE_SPEC_FALLBACK');
+    const smokeProbePanel = page.getByTestId('smoke-probe-result-panel');
+    await expect(smokeProbePanel).toBeVisible();
+    await expect(smokeProbePanel).toContainText('Probe Run #1');
+    await expect(smokeProbePanel).toContainText('OFFLINE_SIMULATOR_READY');
+    await expect(smokeProbePanel).toContainText('OFFLINE_SPEC_FALLBACK');
+    await expect(page.getByTestId('smoke-probe-checked-at')).toContainText('Checked:');
+
+    await page.getByTestId('run-smoke-probe-btn').click();
+    await expect(smokeProbePanel).toContainText('Probe Run #2');
+    await expect(smokeProbePanel).toContainText('OFFLINE_SIMULATOR_READY');
+    await expect(smokeProbePanel).toContainText('OFFLINE_SPEC_FALLBACK');
 
     // 3. Toggle a fault preset in PayloadDiffPlayground and assert live validation error renders
     await expect(page.getByTestId('payload-playground')).toBeVisible();

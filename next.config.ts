@@ -1,11 +1,23 @@
 import type { NextConfig } from 'next';
 
+const isDev = process.env.NODE_ENV !== 'production';
+
+const PRODUCTION_SCRIPT_SRC =
+  "script-src 'self' 'unsafe-inline' https://cdn1-sandbox.affirm.com https://cdn1.affirm.com";
+const DEVELOPMENT_SCRIPT_SRC =
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn1-sandbox.affirm.com https://cdn1.affirm.com";
+
+const PRODUCTION_CONNECT_SRC =
+  "connect-src 'self' https://api.sandbox.affirm.com https://sandbox.affirm.com https://cdn1-sandbox.affirm.com https://api.stripe.com";
+const DEVELOPMENT_CONNECT_SRC =
+  "connect-src 'self' ws: wss: http://localhost:* http://127.0.0.1:* https://api.sandbox.affirm.com https://sandbox.affirm.com https://cdn1-sandbox.affirm.com https://api.stripe.com";
+
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://cdn1-sandbox.affirm.com https://cdn1.affirm.com",
+  isDev ? DEVELOPMENT_SCRIPT_SRC : PRODUCTION_SCRIPT_SRC,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https://cdn1-sandbox.affirm.com https://cdn-assets.affirm.com",
-  "connect-src 'self' https://api.sandbox.affirm.com https://sandbox.affirm.com https://cdn1-sandbox.affirm.com https://api.stripe.com",
+  isDev ? DEVELOPMENT_CONNECT_SRC : PRODUCTION_CONNECT_SRC,
   "frame-src 'self' https://api.sandbox.affirm.com https://cdn1-sandbox.affirm.com https://sandbox.affirm.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",

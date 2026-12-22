@@ -95,6 +95,24 @@ if (!fs.existsSync(nextConfigPath)) {
       errors.push(`[CSP-CONFIG] next.config.ts is missing required security directive "${token}".`);
     }
   }
+
+  const strictProdScriptSrc =
+    "script-src 'self' 'unsafe-inline' https://cdn1-sandbox.affirm.com https://cdn1.affirm.com";
+  if (!cfgText.includes(strictProdScriptSrc)) {
+    errors.push(
+      "[CSP-CONFIG] next.config.ts must preserve strict PCI-DSS 4.0 production script-src without 'unsafe-eval'."
+    );
+  }
+
+  const unsafeEvalOccurrences = cfgText.match(/'unsafe-eval'/g) ?? [];
+  if (unsafeEvalOccurrences.length > 0) {
+    const hasDevOnlyGuard = /process\.env\.NODE_ENV\s*!==\s*['"]production['"]/.test(cfgText);
+    if (!hasDevOnlyGuard || unsafeEvalOccurrences.length > 1) {
+      errors.push(
+        "[CSP-CONFIG] 'unsafe-eval' in next.config.ts must be strictly gated behind process.env.NODE_ENV !== 'production' and excluded from production CSP output."
+      );
+    }
+  }
 }
 
 // 3. Thin Controller Law (<= 45 lines & `export const runtime = 'nodejs'`)

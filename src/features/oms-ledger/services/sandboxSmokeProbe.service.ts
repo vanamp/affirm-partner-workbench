@@ -25,6 +25,7 @@ export interface AffirmSmokeProbeOutcome {
 
 export interface StripeSmokeProbeOutcome {
   readonly status: StripeSmokeProbeStatus;
+  readonly keyFingerprint: 'sk_test_...REDACTED' | 'NOT_CONFIGURED';
   readonly secretKeyState: 'CONFIGURED_REDACTED' | 'NOT_CONFIGURED';
   readonly latencyMs: number;
   readonly upstreamHttpStatus?: number;
@@ -34,7 +35,9 @@ export interface StripeSmokeProbeOutcome {
 
 export interface SandboxSmokeProbeReport {
   readonly ok: boolean;
+  readonly checkedAtIso: string;
   readonly timestampIso: string;
+  readonly adapterMode: 'LIVE_AFFIRM_SANDBOX' | 'LOCAL_DETERMINISTIC_SIMULATOR';
   readonly affirmProbe: AffirmSmokeProbeOutcome;
   readonly stripeProbe: StripeSmokeProbeOutcome;
 }
@@ -80,6 +83,8 @@ async function probeAffirmSandbox(
       latencyMs: 0,
       message:
         'Zero-key cold-start mode active; LocalSimulatorAdapter serves TC-01..TC-07 with zero outbound network calls.',
+      remediation:
+        'To test live Affirm Sandbox credentials, set NEXT_PUBLIC_AFFIRM_PUBLIC_KEY and AFFIRM_PRIVATE_KEY in .env.local and re-run this probe.',
     };
   }
 
@@ -160,10 +165,13 @@ async function probeStripeTestMode(
   if (!env.hasStripeTestKey) {
     return {
       status: 'OFFLINE_SPEC_FALLBACK',
+      keyFingerprint: 'NOT_CONFIGURED',
       secretKeyState: 'NOT_CONFIGURED',
       latencyMs: 0,
       message:
         'STRIPE_SECRET_KEY not configured; Orchestrator Parity Lab uses deterministic single-capture spec fallback.',
+      remediation:
+        'Optional: add STRIPE_SECRET_KEY (sk_test_...) in .env.local to verify live Stripe Test Mode read connectivity.',
     };
   }
 
@@ -182,6 +190,7 @@ async function probeStripeTestMode(
     if (response.status === 200) {
       return {
         status: 'LIVE_STRIPE_TEST_VERIFIED',
+        keyFingerprint: 'sk_test_...REDACTED',
         secretKeyState: 'CONFIGURED_REDACTED',
         latencyMs,
         upstreamHttpStatus: 200,
@@ -192,6 +201,7 @@ async function probeStripeTestMode(
     if (response.status === 401 || response.status === 403) {
       return {
         status: 'LIVE_STRIPE_AUTH_REJECTED',
+        keyFingerprint: 'sk_test_...REDACTED',
         secretKeyState: 'CONFIGURED_REDACTED',
         latencyMs,
         upstreamHttpStatus: response.status,
@@ -203,6 +213,7 @@ async function probeStripeTestMode(
 
     return {
       status: 'UPSTREAM_UNREACHABLE',
+      keyFingerprint: 'sk_test_...REDACTED',
       secretKeyState: 'CONFIGURED_REDACTED',
       latencyMs,
       upstreamHttpStatus: response.status,
@@ -212,6 +223,7 @@ async function probeStripeTestMode(
     const latencyMs = Math.max(0, Date.now() - startedAt);
     return {
       status: 'UPSTREAM_UNREACHABLE',
+      keyFingerprint: 'sk_test_...REDACTED',
       secretKeyState: 'CONFIGURED_REDACTED',
       latencyMs,
       message: `Stripe API endpoint was unreachable or timed out after ${timeoutMs}ms.`,
@@ -228,6 +240,7 @@ export async function runSandboxSmokeProbe(
 ): Promise<SandboxSmokeProbeReport> {
   const fetchFn = options.fetchImpl ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const env = getServerEnv();
 
   const [affirmProbe, stripeProbe] = await Promise.all([
     probeAffirmSandbox(fetchFn, timeoutMs),
@@ -240,10 +253,15 @@ export async function runSandboxSmokeProbe(
   const stripeHealthy =
     stripeProbe.status === 'OFFLINE_SPEC_FALLBACK' ||
     stripeProbe.status === 'LIVE_STRIPE_TEST_VERIFIED';
+  const checkedAtIso = new Date().toISOString();
 
   return {
     ok: affirmHealthy && stripeHealthy,
-    timestampIso: new Date().toISOString(),
+    checkedAtIso,
+    timestampIso: checkedAtIso,
+    adapterMode: env.hasAffirmSandboxKeys
+      ? 'LIVE_AFFIRM_SANDBOX'
+      : 'LOCAL_DETERMINISTIC_SIMULATOR',
     affirmProbe,
     stripeProbe,
   };

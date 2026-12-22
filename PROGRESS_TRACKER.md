@@ -31,3 +31,14 @@
 | Milestone 3.3 | 3-Way Orchestrator Parity ([shopifyParity.adapter.ts](src/features/orchestrator-parity/adapters/shopifyParity.adapter.ts) + 3-column `OrchestratorParityTab`) | COMPLETE | `3/3` parity unit tests + Playwright 3-way UI verification (`Exit Code 0`) |
 | Milestone 3.4 | Deterministic Ubuntu Node 22 GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) & Extended CSP/Probe/Parity Playwright Suite | COMPLETE | `30/30` Vitest assertions (`7` suites) + `4/4` serial Playwright E2E specs (`Exit Code 0`) |
 | Phase 4 & 5 | Sequential 5-Gate Production Verification & 8-Endpoint Contract Synchronization | COMPLETE | All 5 gates (`typecheck`, `lint:boundaries`, `test`, `verify:sandbox`, `test:e2e`) verified at `Exit Code 0` |
+
+---
+
+## Hotfix Epic: `next dev` CSP Client Hydration Unblock & `ColdStartHealthBanner` Smoke-Probe UX Upgrade
+
+| Milestone | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| Phase 1 & 2 | Root-Cause Audit (`next dev` webpack `EvalError` under production CSP + subtle repeat-click feedback) & Blast Radius Lock ([.agent/STATE.md](.agent/STATE.md)) | COMPLETE | Exact dev hydration block diagnosed; 11-file blast radius locked & honored |
+| Milestone 3.1 | Environment-Aware PCI-DSS 4.0 CSP ([next.config.ts](next.config.ts) + dev-only `'unsafe-eval'` ternary enforcement in [verify-guardrails.mjs](scripts/verify-guardrails.mjs)) | COMPLETE | Production CSP excludes `'unsafe-eval'`; `next dev -p 3099` emits `'unsafe-eval'` & `ws: wss: http://localhost:*` |
+| Milestone 3.2 | Typed Smoke-Probe Contract (`checkedAtIso`, `adapterMode`, redacted Stripe `keyFingerprint`) & High-Contrast Diagnostic Panel ([sandboxSmokeProbe.service.ts](src/features/oms-ledger/services/sandboxSmokeProbe.service.ts), [route.ts](src/app/api/system/smoke-probe/route.ts), [ColdStartHealthBanner.tsx](src/features/interactive-docs/components/ColdStartHealthBanner.tsx), [docs-portal.css](src/features/interactive-docs/components/docs-portal.css)) | COMPLETE | `isProbing` disabled state, `Probe Run #N` counter, `checkedAtIso` timestamp, `.env.local` guidance, and `role="alert"` error guard |
+| Milestone 3.3 & Phase 4 | Production CSP Exclusion & Multi-Run Probe E2E Assertions ([workbench-golden-path.spec.ts](e2e/workbench-golden-path.spec.ts)) + 5-Gate Verification | COMPLETE | `typecheck`, `lint:boundaries`, `30/30` Vitest, `4/4` Playwright E2E, and live `:3099` dev probe all at `Exit Code 0` |
